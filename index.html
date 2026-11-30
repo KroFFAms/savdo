@@ -6077,11 +6077,11 @@ async function openScan(){
   }
   /* iPhone/Safari: ZXing (o'z siklimiz — bir necha bo'lak + kichraytirish) */
   /* kutubxona alohida faylda (zxing.js) — faqat skaner ochilganda yuklanadi */
-  if(!window.ZXing){hint.textContent='Skaner yuklanmoqda...';var _zsrc=['zxing.js?v=0213','https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js','https://unpkg.com/@zxing/library@0.21.3/umd/index.min.js'];for(var _zi=0;_zi<_zsrc.length&&!window.ZXing;_zi++){await new Promise(function(ok){var sc=document.createElement('script');sc.src=_zsrc[_zi];sc.onload=ok;sc.onerror=ok;document.head.appendChild(sc);});}hint.textContent='Kodni ramka ichiga tuting';}
+  if(!window.ZXing){hint.textContent='Skaner yuklanmoqda\u2026';try{await _zxEnsure();}catch(e){}hint.textContent=window.ZXing?'Kodni ramka ichiga tuting':('Skaner kutubxonasi yuklanmadi \u2014 '+(window._zxErr||'internet yo\u2018q'));}
   if(window.ZXing&&ZXing.MultiFormatReader){
     try{_zxSetup();scanLoopZX();return;}catch(e){hint.textContent='ZXing xato: '+(e&&e.message||e);return;}
   }
-  hint.textContent='Skaner kutubxonasi yuklanmadi.';
+  hint.textContent='Skaner kutubxonasi yuklanmadi. '+(window._zxErr||'')+' \u2014 kodni qo\u2018lda yozib qidiring.';
 }
 function _zxSetup(){
   if(!_zxMFR)_zxMFR=new ZXing.MultiFormatReader();
@@ -12368,6 +12368,126 @@ html.ab-on #ktCartBar,html.ab-on #ktScanPill,html.ab-on #trDateBar,html.ab-on #s
         if(typeof refresh==='function')refresh();};});};
 })();
 </script>
+<script>
+/* ===== Ikki xodim bir vaqtda sotganda qoldiq minusga tushmasin =====
+   Savdoni yakunlashdan oldin serverdan eng yangi qoldiq olinadi va savat bilan solishtiriladi. */
+(function(){
+  if(window._sgW)return;window._sgW=1;
+  function g(n){try{return grp(n);}catch(e){return n;}}
+  function tekshir(){
+    var bad=[];
+    (CART||[]).forEach(function(c){
+      var p=findProd(c.id); if(p&&p.cheksiz)return;
+      var q=(window._SRVH&&_SRVH.q)?_SRVH.q[c.id]:null;
+      if(q==null)return;
+      if((+c.qty||0)>q+0.0001)bad.push({nom:c.nom||(p&&p.nom)||'',have:q,want:+c.qty||0,ol:(p&&p.olchov)||'dona'});
+    });
+    return bad;
+  }
+  var _o=completeSale;
+  completeSale=function(){
+    if(window._sgPass){window._sgPass=false;return _o.apply(this,arguments);}
+    if(!CART||!CART.length)return _o.apply(this,arguments);
+    if(window._sgBusy)return;
+    if(navigator.onLine===false||typeof srvHolat!=='function'||!window._SRVH)return _o.apply(this,arguments);
+    window._sgBusy=1;
+    var btn=document.querySelector('.btn-sell'),old=btn?btn.innerHTML:'';
+    if(btn){btn.innerHTML='⏳ qoldiq tekshirilmoqda…';btn.disabled=true;}
+    var fin=false;
+    var done=function(ok){
+      if(fin)return;fin=true;window._sgBusy=0;
+      if(btn){btn.innerHTML=old||'✅ Sotildi';btn.disabled=false;}
+      if(ok){window._sgPass=1;completeSale();}
+    };
+    setTimeout(function(){done(true);},7000); /* server javob bermasa savdo to'xtamasin */
+    /* throttle'ni chetlab o'tib, to'g'ridan-to'g'ri eng yangi qoldiqni olamiz (faqat o'zgarganlari) */
+    fetch(SB_URL+'/rest/v1/rpc/holat_ozgarish',{method:'POST',headers:_sbHdr(),
+      body:JSON.stringify({p_since:_SRVH.since||null})})
+      .then(function(r){return r.ok?r.json():null;})
+      .then(function(j){
+      if(fin)return;
+      try{
+        if(j&&j.tovar)j.tovar.forEach(function(t){_SRVH.q[t.id]=+t.q||0;});
+        if(j&&j.now)_SRVH.since=new Date(new Date(j.now).getTime()-3000).toISOString();
+        if(typeof _srvHolatApply==='function')_srvHolatApply();
+      }catch(e){}
+      var bad=tekshir();
+      if(!bad.length){done(true);return;}
+      var msg=bad.map(function(b){return '• '+b.nom+'\n   skladda '+g(b.have)+' '+b.ol+', savatda '+g(b.want);}).join('\n');
+      if(_role==='admin'){
+        done(false);
+        if(confirm('⚠️ Qoldiq yetmayapti — bu tovarni boshqa xodim hozir sotgan bo‘lishi mumkin:\n\n'+msg+'\n\nBaribir sotilsinmi? (qoldiq minusga tushadi)')){
+          window._sgPass=1;completeSale();}
+        else{try{refresh();}catch(e){}}
+      }else{
+        done(false);
+        alert('⛔ Qoldiq yetmaydi — bu tovarni boshqa xodim sotib ulgurgan:\n\n'+msg+'\n\nMiqdorni kamaytiring yoki adminga ayting.');
+        try{refresh();}catch(e){}
+        try{renderCart();}catch(e){}
+      }
+    }).catch(function(){done(true);});
+  };
+})();
+</script>
+<script>
+/* ===== Skaner kutubxonasi (ZXing): bir marta yuklanadi va telefonda saqlanadi ===== */
+(function(){
+  if(window._zxLW)return;window._zxLW=1;
+  var K='kroff_zxlib', V='0.21.3';
+  var SRC=['zxing.js?v=0213',
+           'https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js',
+           'https://unpkg.com/@zxing/library@0.21.3/umd/index.min.js',
+           'https://cdnjs.cloudflare.com/ajax/libs/zxing-library/0.21.3/umd/index.min.js'];
+  function run(src){try{(0,eval)(src);}catch(e){window._zxErr='kod xato: '+(e&&e.message||e);}
+    return !!(window.ZXing&&window.ZXing.MultiFormatReader);}
+  function fromCache(){
+    try{var o=JSON.parse(localStorage.getItem(K)||'null');
+      if(o&&o.v===V&&o.src&&o.src.length>50000)return run(o.src);}catch(e){}
+    return false;}
+  window._zxEnsure=function(){
+    if(window.ZXing&&ZXing.MultiFormatReader)return Promise.resolve(true);
+    if(fromCache())return Promise.resolve(true);
+    if(window._zxP)return window._zxP;
+    var errs=[];
+    window._zxP=(function(){
+      var i=0;
+      function step(){
+        if(window.ZXing&&ZXing.MultiFormatReader)return Promise.resolve(true);
+        if(i>=SRC.length){
+          /* oxirgi chora: oddiy <script> bilan (CORS talab qilmaydi, lekin keshlanmaydi) */
+          return tag(0).then(function(ok){
+            if(!ok)window._zxErr=errs.join(' / ')||'manba topilmadi';
+            window._zxP=null;return ok;});}
+        var u=SRC[i++];
+        return fetch(u,{cache:'force-cache'})
+          .then(function(r){if(!r.ok)throw new Error('HTTP '+r.status);return r.text();})
+          .then(function(t){
+            if(!t||t.length<50000)throw new Error('fayl kichik');
+            if(!run(t))throw new Error('ishga tushmadi');
+            try{localStorage.setItem(K,JSON.stringify({v:V,src:t,ts:Date.now()}));}catch(e){}
+            return true;})
+          .catch(function(e){errs.push(u.replace(/^https:\/\//,'').split('/')[0]+': '+(e&&e.message||e));return step();});
+      }
+      function tag(k){
+        if(window.ZXing&&ZXing.MultiFormatReader)return Promise.resolve(true);
+        if(k>=SRC.length)return Promise.resolve(false);
+        return new Promise(function(ok){
+          var sc=document.createElement('script');sc.src=SRC[k];
+          sc.onload=function(){ok();};sc.onerror=function(){ok();};
+          document.head.appendChild(sc);
+        }).then(function(){
+          if(window.ZXing&&ZXing.MultiFormatReader)return true;
+          return tag(k+1);});
+      }
+      return step();
+    })();
+    return window._zxP;};
+  /* ilova ochilgandan keyin fonda tayyorlab qo'yamiz — skaner bosilganda kutib turmasin */
+  setTimeout(function(){try{if(!('BarcodeDetector' in window))_zxEnsure();}catch(e){}},4000);
+})();
+</script>
 </body>
+
+
 
 </html>
