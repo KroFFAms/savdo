@@ -7506,6 +7506,82 @@ if(typeof renderH_smena==='function'){
   document.addEventListener('change',function(e){if(e.target&&e.target.id==='seller')_smRefresh();});
 })();
 
+</script>
+<script>
+/* ===== Tovar bazasi keshi =====
+   XOTIRA rejimida telefon tovar ro'yxatini saqlamasdi — har ochilganda butun baza
+   (minglab qator) qaytadan yuklanardi. Endi alohida IndexedDB da saqlanadi va
+   faqat O'ZGARGAN tovarlar olinadi (yangilandi ustuni bo'yicha). Kuniga bir marta to'liq. */
+(function(){
+  if(window._tcW)return;window._tcW=1;
+  if(typeof bazaFetch!=='function')return;
+  var DBN='kroff_tcache_v1', ST='t', _d=null, FULL_MS=24*3600*1000;
+  function open(cb){
+    if(_d)return cb(_d);
+    try{var rq=indexedDB.open(DBN,1);
+      rq.onupgradeneeded=function(){try{rq.result.createObjectStore(ST);}catch(e){}};
+      rq.onsuccess=function(){_d=rq.result;cb(_d);};
+      rq.onerror=function(){cb(null);};
+      rq.onblocked=function(){cb(null);};
+    }catch(e){cb(null);}}
+  function cGet(cb){open(function(d){if(!d)return cb(null);
+    try{var r=d.transaction(ST,'readonly').objectStore(ST).get('baza');
+      r.onsuccess=function(){cb(r.result||null);};r.onerror=function(){cb(null);};}catch(e){cb(null);}});}
+  function cPut(o){open(function(d){if(!d)return;
+    try{var tx=d.transaction(ST,'readwrite');tx.objectStore(ST).put(o,'baza');}catch(e){}});}
+  var MEMC=null;           /* shu seansdagi nusxa */
+  function maxU(raw){var m='';for(var i=0;i<raw.length;i++){var u=raw[i]&&raw[i].yangilandi;if(u&&u>m)m=u;}return m;}
+
+  /* bazaInit shu orqali keshni oladi */
+  bazaGet=function(cb){
+    cGet(function(o){
+      if(o&&o.list&&o.list.length){MEMC=o;cb({list:o.list,ver:o.ver||o.ts||0});}
+      else cb(null);
+    });};
+  bazaPut=function(list,ver,cb){
+    var o=MEMC||{};o.list=list;o.ver=ver||Date.now();o.ts=Date.now();
+    if(!o.max)o.max='';MEMC=o;cPut(o);cb&&cb();};
+
+  var _full=bazaFetch;
+  bazaFetch=function(cb){
+    var o=MEMC;
+    /* kesh yo'q yoki eskirgan — to'liq olamiz */
+    if(!o||!o.list||!o.list.length||!o.max||(Date.now()-(o.ts||0))>FULL_MS){
+      _fullRaw(cb);return;}
+    fetch(SB_URL+'/rest/v1/tovar?select=*&yangilandi=gt.'+encodeURIComponent(o.max)+'&order=yangilandi&limit=5000',{headers:_sbHdr()})
+      .then(function(r){if(!r.ok)throw new Error('HTTP '+r.status);return r.json();})
+      .then(function(raw){
+        if(!Array.isArray(raw)){_fullRaw(cb);return;}
+        if(!raw.length){cb(o.list.slice());return;}   /* o'zgarish yo'q */
+        if(raw.length>=5000){_fullRaw(cb);return;}    /* juda ko'p — to'liq olgan ma'qul */
+        var ix={};o.list.forEach(function(p,i){ix[p.id]=i;});
+        var L=o.list.slice(),yangi=0;
+        raw.forEach(function(r0){
+          var p=_srvRow(r0);
+          if(ix[p.id]!=null){var old=L[ix[p.id]];p.qoldiq=old.qoldiq;L[ix[p.id]]=p;}
+          else{ix[p.id]=L.length;L.push(p);yangi++;}
+        });
+        o.max=maxU(raw)||o.max;MEMC=o;
+        cPut({list:L,ver:Date.now(),ts:o.ts||Date.now(),max:o.max});
+        try{console.log('[kesh] '+raw.length+' ta o‘zgargan tovar olindi ('+yangi+' yangi)');}catch(e){}
+        cb(L);
+      })
+      .catch(function(){_fullRaw(cb);});
+  };
+  function _fullRaw(cb){
+    _pgAll(SB_URL+'/rest/v1/tovar?select=*&order=id',1000,function(rows){
+      if(!rows){cb(null);return;}
+      var out=[];for(var i=0;i<rows.length;i++)out.push(_srvRow(rows[i]));
+      MEMC={list:out,ver:Date.now(),ts:Date.now(),max:maxU(rows)};
+      cPut(MEMC);
+      cb(out);
+    });}
+  /* qo'lda to'liq yangilash kerak bo'lsa */
+  window._tcTozala=function(){MEMC=null;try{indexedDB.deleteDatabase(DBN);}catch(e){}
+    try{toast('🗑 Tovar keshi tozalandi — qayta oching');}catch(e){}};
+})();
+</script>
+<script>
 /* ---- init ---- */
 openDB(function(){
   ensurePersist();
@@ -11741,8 +11817,37 @@ html.ab-on #ktCartBar,html.ab-on #ktScanPill,html.ab-on #trDateBar,html.ab-on #s
     ov.innerHTML='<div class="ph-hd"><button class="ph-back" onclick="_prodHistClose()" aria-label="Orqaga">‹</button><div style="flex:1;min-width:0"><b>'+esc(p.nom)+'</b><small>Hozirgi qoldiq: <b style="display:inline;font-size:12.5px">'+qf(+p.qoldiq||0)+'</b> '+esc(p.olchov||'dona')+(p.artikul?' · '+esc(p.artikul):'')+'</small></div></div><div class="ph-bd" id="phBd"><div class="ph-c">⏳ Yuklanmoqda…</div></div>';
     var from=new Date();from.setHours(0,0,0,0);from.setDate(from.getDate()-_PH.days);var fromD=dayStr(from);
     var go=function(){_mvLoad(function(evs){_phDraw(pid,evs,fromD);});};
-    try{if(typeof _memEnsure==='function')_memEnsure(from.getTime(),go);else go();}catch(e){go();}
+    /* TO'G'RIDAN-TO'G'RI: shu tovarga tegishli hodisalarni serverdan olamiz.
+       Ilgari butun davrning hamma hodisasi yuklanardi — server ulgurmasa ekran
+       "harakat yo'q" deb turardi, aslida kirim va savdolar bor edi. */
+    _phSrv(pid,from.getTime(),function(evs){
+      if(evs&&evs.length){_phDraw(pid,evs,fromD);return;}
+      if(evs&&!evs.length){_phDraw(pid,[],fromD);return;}
+      try{if(typeof _memEnsure==='function')_memEnsure(from.getTime(),go);else go();}catch(e){go();}
+    });
   };
+  function _phSrv(pid,fromTs,cb){
+    try{
+      if(navigator.onLine===false||typeof SB_URL!=='string'){cb(null);return;}
+      var q=encodeURIComponent('{"items":[{"id":"'+String(pid).replace(/"/g,'')+'"}]}');
+      var url=SB_URL+'/rest/v1/'+SB_EV+'?select=*&ts=gte.'+fromTs+
+        '&or=(payload->>pid.eq.'+encodeURIComponent(pid)+',payload.cs.'+q+')&order=ts.desc&limit=1000';
+      var to=setTimeout(function(){to=null;cb(null);},9000);
+      fetch(url,{headers:_sbHdr()})
+        .then(function(r){if(!r.ok)throw new Error('HTTP '+r.status);return r.json();})
+        .then(function(rows){if(!to)return;clearTimeout(to);
+          if(!Array.isArray(rows)){cb(null);return;}
+          /* xotiradagilar bilan birlashtiramiz (bugungi savdolar ham tushsin) */
+          var ix={},out=[];
+          rows.forEach(function(e){if(e&&e.id&&!ix[e.id]){ix[e.id]=1;out.push(e);}});
+          try{evAll(function(loc){(loc||[]).forEach(function(e){
+            if(!e||!e.id||ix[e.id])return;var m=_mvOf(e);if(!m)return;
+            for(var i=0;i<m.length;i++)if(String(m[i].pid)===String(pid)){ix[e.id]=1;out.push(e);break;}
+          });cb(out);});}catch(e2){cb(out);}
+        })
+        .catch(function(){if(to){clearTimeout(to);cb(null);}});
+    }catch(e){cb(null);}
+  }
   window._prodHistClose=function(){var o=document.getElementById('phOv');if(o)o.remove();};
   function lbl(t,e){var pl=e.payload||{};
     if(t==='sot')return 'Sotuv #'+String(pl.id||'').replace(/\D/g,'').slice(-6);
@@ -12486,7 +12591,120 @@ html.ab-on #ktCartBar,html.ab-on #ktScanPill,html.ab-on #trDateBar,html.ab-on #s
   setTimeout(function(){try{if(!('BarcodeDetector' in window))_zxEnsure();}catch(e){}},4000);
 })();
 </script>
+<script>
+/* ===== 🏷️ Narx tekshiruvi — Billzdan noto'g'ri ko'chgan narxlarni topib tuzatish ===== */
+(function(){
+  if(window._nxW)return;window._nxW=1;
+  var _NX={f:'all',q:'',n:60};
+  function g(v){return grp(Math.round(v||0));}
+  function marja(p){var s=+p.sotuv||0,x=+p.xarid||0;if(!(s>0)||!(x>0))return null;return (s-x)/x*100;}
+  function tur(p){
+    var s=+p.sotuv||0,x=+p.xarid||0;
+    if(!(x>0))return 'tan';
+    if(!(s>0))return 'sot';
+    if(s<x)return 'zarar';
+    var m=(s-x)/x*100;
+    if(m>300||m<5)return 'ustama';
+    return null;}
+  function royxat(){
+    var out=[];
+    (window.PRODUCTS||[]).forEach(function(p){
+      if(p.arxiv)return;
+      var t=tur(p);if(!t)return;
+      if(_NX.f!=='all'&&_NX.f!==t)return;
+      if(_NX.q&&String(p.nom||'').toLowerCase().indexOf(_NX.q)<0)return;
+      out.push({p:p,t:t});});
+    out.sort(function(a,b){return (+b.p.qoldiq||0)-(+a.p.qoldiq||0);});
+    return out;}
+  function sanoq(){
+    var c={tan:0,sot:0,zarar:0,ustama:0};
+    (window.PRODUCTS||[]).forEach(function(p){if(p.arxiv)return;var t=tur(p);if(t)c[t]++;});
+    c.all=c.tan+c.sot+c.zarar+c.ustama;return c;}
+  var LBL={all:'Hammasi',tan:'Tan narxi yo‘q',sot:'Sotuv narxi yo‘q',zarar:'Zararga',ustama:'Ustamasi g‘alati'};
+  var CLR={tan:'#C65911',sot:'#7030A0',zarar:'#C00000',ustama:'#9C5700'};
+
+  window.nxOpen=function(){
+    if(_role!=='admin'){toast('Faqat admin uchun');return;}
+    var o=document.getElementById('nxOv');if(o)o.remove();
+    var d=document.createElement('div');d.id='nxOv';
+    d.style.cssText='position:fixed;inset:0;background:#f4f6f9;z-index:260;display:flex;flex-direction:column';
+    d.innerHTML='<div style="background:#1F4E79;color:#fff;padding:12px 14px;display:flex;align-items:center;gap:10px">'+
+      '<button onclick="document.getElementById(\'nxOv\').remove()" style="background:rgba(255,255,255,.2);border:0;color:#fff;width:34px;height:34px;border-radius:50%;font-size:17px;cursor:pointer">←</button>'+
+      '<div style="flex:1"><div style="font-weight:800;font-size:16px">🏷️ Narx tekshiruvi</div>'+
+      '<div id="nxSub" style="font-size:11px;opacity:.85"></div></div></div>'+
+      '<div style="padding:8px 10px;background:#fff;border-bottom:1px solid #e5e9ef">'+
+        '<input id="nxQ" type="search" placeholder="Tovar nomi…" oninput="_nxQ(this.value)" style="width:100%;box-sizing:border-box;padding:9px 11px;border:1px solid #d7deea;border-radius:10px;font-family:inherit;font-size:14px;margin-bottom:8px">'+
+        '<div id="nxTabs" style="display:flex;gap:6px;overflow:auto;padding-bottom:2px"></div></div>'+
+      '<div id="nxList" style="flex:1;overflow:auto;padding:10px"></div>';
+    document.body.appendChild(d);_NX.n=60;_nxR();};
+
+  window._nxQ=function(v){_NX.q=String(v||'').toLowerCase().trim();_NX.n=60;_nxR();};
+  window._nxF=function(f){_NX.f=f;_NX.n=60;_nxR();};
+  window._nxMore=function(){_NX.n+=60;_nxR();};
+
+  window._nxSave=function(id){
+    var p=findProd(id);if(!p)return;
+    var ex=document.getElementById('nxX'+id),es=document.getElementById('nxS'+id);
+    var x=Math.round(_pf(ex?ex.value:0)||0),s=Math.round(_pf(es?es.value:0)||0);
+    if(!(x>0)&&!(s>0)){toast('Narxlarni yozing');return;}
+    if(x===(+p.xarid||0)&&s===(+p.sotuv||0)){toast('O‘zgarish yo‘q');return;}
+    if(s>0&&x>0&&s<x&&!confirm('Sotuv narxi tan narxdan past.\n\n'+p.nom+'\ntan '+g(x)+' · sotuv '+g(s)+'\n\nShunday saqlansinmi?'))return;
+    commitEvent('reprice',{pid:id,sotuv:(s>0?s:(+p.sotuv||0)),xarid:(x>0?x:(+p.xarid||0)),nom:p.nom});
+    p.sotuv=(s>0?s:p.sotuv);p.xarid=(x>0?x:p.xarid);
+    toast('✅ '+p.nom+' — tan '+g(p.xarid)+' · sotuv '+g(p.sotuv));
+    try{refresh();}catch(e){}
+    _nxR();};
+
+  function _nxR(){
+    var box=document.getElementById('nxList');if(!box)return;
+    var c=sanoq(),L=royxat();
+    var sub=document.getElementById('nxSub');
+    if(sub)sub.textContent=c.all?(c.all+' ta tovarda narx muammosi bor'):'Hammasi joyida 👍';
+    var tb=document.getElementById('nxTabs');
+    if(tb)tb.innerHTML=['all','tan','sot','zarar','ustama'].map(function(k){
+      var on=_NX.f===k,n=c[k]||0;
+      return '<button onclick="_nxF(\''+k+'\')" style="white-space:nowrap;padding:7px 12px;border-radius:16px;border:1.5px solid '+(on?'#1F4E79':'#dfe5ec')+';background:'+(on?'#1F4E79':'#fff')+';color:'+(on?'#fff':'#55606d')+';font-size:12px;font-weight:700;font-family:inherit;cursor:pointer">'+LBL[k]+' '+n+'</button>';}).join('');
+    if(!L.length){box.innerHTML='<div style="text-align:center;padding:50px;color:#9aa4b2">'+(c.all?'Bu turda tovar yo‘q':'Narxi shubhali tovar topilmadi 👍')+'</div>';return;}
+    var h='';
+    L.slice(0,_NX.n).forEach(function(r){
+      var p=r.p,m=marja(p);
+      h+='<div style="background:#fff;border:1px solid #e5e9ef;border-left:4px solid '+CLR[r.t]+';border-radius:12px;padding:10px 12px;margin-bottom:9px">'+
+        '<div style="font-weight:700;font-size:13.5px;margin-bottom:2px">'+esc(p.nom||'')+'</div>'+
+        '<div style="font-size:11px;color:#9aa4b2;margin-bottom:8px">'+LBL[r.t]+' · qoldiq '+g(p.qoldiq)+' '+esc(p.olchov||'dona')+
+          (m!=null?(' · hozirgi ustama '+Math.round(m)+'%'):'')+'</div>'+
+        '<div style="display:flex;gap:7px;align-items:center">'+
+          '<label style="flex:1;font-size:10px;color:#8a8f98">Tan narxi<input id="nxX'+p.id+'" inputmode="numeric" value="'+((+p.xarid||0)||'')+'" oninput="_nxM(\''+p.id+'\')" style="width:100%;box-sizing:border-box;padding:8px;border:1px solid #d7deea;border-radius:8px;font-family:inherit;font-size:15px;font-weight:700;text-align:center"></label>'+
+          '<label style="flex:1;font-size:10px;color:#8a8f98">Sotuv narxi<input id="nxS'+p.id+'" inputmode="numeric" value="'+((+p.sotuv||0)||'')+'" oninput="_nxM(\''+p.id+'\')" style="width:100%;box-sizing:border-box;padding:8px;border:1px solid #d7deea;border-radius:8px;font-family:inherit;font-size:15px;font-weight:700;text-align:center"></label>'+
+          '<button onclick="_nxSave(\''+p.id+'\')" style="padding:10px 13px;border:0;background:#1F7A3D;color:#fff;border-radius:9px;font-weight:800;font-family:inherit;cursor:pointer;margin-top:12px">💾</button>'+
+        '</div><div id="nxM'+p.id+'" style="font-size:11px;color:#8a8f98;margin-top:5px"></div></div>';});
+    if(L.length>_NX.n)h+='<div style="text-align:center;padding:10px"><button onclick="_nxMore()" style="padding:10px 20px;border:1px solid #1F4E79;background:#fff;color:#1F4E79;border-radius:10px;font-weight:700;font-family:inherit;cursor:pointer">Yana ko‘rsatish ('+(L.length-_NX.n)+' ta qoldi)</button></div>';
+    box.innerHTML=h;
+    L.slice(0,_NX.n).forEach(function(r){_nxM(r.p.id);});}
+
+  window._nxM=function(id){
+    var e=document.getElementById('nxM'+id);if(!e)return;
+    var x=Math.round(_pf((document.getElementById('nxX'+id)||{}).value)||0),
+        s=Math.round(_pf((document.getElementById('nxS'+id)||{}).value)||0);
+    if(!(x>0)||!(s>0)){e.textContent='';return;}
+    var f=s-x,m=f/x*100;
+    e.innerHTML='<span style="color:'+(f>0?'#1F7A3D':'#C00000')+'">foyda '+g(f)+' · ustama '+Math.round(m)+'%</span>';};
+
+  /* Katalog sarlavhasiga tugma */
+  function btn(){
+    try{
+      var v=document.getElementById('view-kirim');if(!v)return;
+      var sh=v.querySelector('.sec-h');if(!sh||document.getElementById('nxBtn'))return;
+      var b=document.createElement('button');b.id='nxBtn';b.className='btn btn-ghost sm';
+      b.innerHTML='🏷️ Narx tekshiruvi';b.setAttribute('onclick','nxOpen()');
+      sh.appendChild(document.createTextNode(' '));sh.appendChild(b);
+    }catch(e){}}
+  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',function(){setTimeout(btn,800);});
+  else setTimeout(btn,800);
+})();
+</script>
 </body>
+
+
 
 
 
