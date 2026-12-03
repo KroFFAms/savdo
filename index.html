@@ -9999,7 +9999,8 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
 <script>
 /* ===== Kirim savati va kiritilgan maydonlar ham yo'qolmasin (ilova qayta ochilsa tiklanadi) ===== */
 var _KKEY='kroff_kcart_live',_FKEY='kroff_fields_live';
-var _KEEPF=['kSup','kcYk','kcPaid','kcAcc','custSearch'];
+/* custSearch olib tashlandi: mijoz ismi saqlanib qolib, keyingi savdoga yopishib ketardi */
+var _KEEPF=['kSup','kcYk','kcPaid','kcAcc'];
 function _kcSaveLive(){try{if(KCART&&KCART.length)localStorage.setItem(_KKEY,JSON.stringify({ts:Date.now(),cart:KCART}));else localStorage.removeItem(_KKEY);}catch(e){}}
 function _fSave(){try{var o={ts:Date.now()},any=false;_KEEPF.forEach(function(id){var e=document.getElementById(id);if(e&&e.value){o[id]=e.value;if(e.tagName!=='SELECT')any=true;}});
   var busy=((CART&&CART.length)||(KCART&&KCART.length));if(!busy){localStorage.removeItem(_FKEY);return;}if(any&&window._fRestDone)localStorage.setItem(_FKEY,JSON.stringify(o));}catch(e){}}
@@ -12702,7 +12703,59 @@ html.ab-on #ktCartBar,html.ab-on #ktScanPill,html.ab-on #trDateBar,html.ab-on #s
   else setTimeout(btn,800);
 })();
 </script>
+<script>
+/* ===== Mijoz oldingi savdodan yopishib qolmasin =====
+   1) Eski saqlangan mijoz ismini tozalaymiz (kroff_fields_live ichidan).
+   2) Naqd/karta savdoda mijoz FAQAT ro'yxatdan tanlangan bo'lsa yoziladi —
+      qidiruv katagidagi matn mijoz deb qabul qilinmaydi.
+   3) Har savdodan keyin mijoz katagi butunlay tozalanadi. */
+(function(){
+  if(window._clW)return;window._clW=1;
+  try{var f=JSON.parse(localStorage.getItem('kroff_fields_live')||'null');
+    if(f&&f.custSearch){delete f.custSearch;localStorage.setItem('kroff_fields_live',JSON.stringify(f));}}catch(e){}
+  function tozala(){
+    try{
+      var a=document.getElementById('custSearch');if(a)a.value='';
+      var b=document.getElementById('custSel');if(b)b.value='';
+      var c=document.getElementById('custResults');if(c)c.innerHTML='';
+      var d=document.getElementById('custInfo');if(d)d.innerHTML='';
+      window._BONUSUSE=0;
+      var f=JSON.parse(localStorage.getItem('kroff_fields_live')||'null');
+      if(f&&f.custSearch){delete f.custSearch;localStorage.setItem('kroff_fields_live',JSON.stringify(f));}
+    }catch(e){}}
+  /* savdodan keyin tozalash */
+  if(typeof completeSale==='function'){
+    var o=completeSale;
+    completeSale=function(){
+      var n=(CART&&CART.length)||0;
+      var r=o.apply(this,arguments);
+      try{if(n&&(!CART||!CART.length))setTimeout(tozala,60);}catch(e){}
+      return r;};
+  }
+  /* savat bo'shaganda ham (bekor qilinsa) */
+  if(typeof renderCart==='function'){
+    var rc=renderCart;
+    renderCart=function(){var r=rc.apply(this,arguments);
+      try{if((!CART||!CART.length)&&!window._clBusy){var s=document.getElementById('custSearch');
+        if(s&&s.value&&!document.activeElement===s){} }}catch(e){}
+      return r;};
+  }
+  /* naqd/karta savdoda: faqat TANLANGAN mijoz (custSel) hisobga olinadi */
+  if(typeof commitEvent==='function'){
+    var oc=commitEvent;
+    commitEvent=function(kind,payload){
+      try{
+        if(kind==='sale'&&payload&&!payload.isReturn&&payload.customer&&payload.pay!=='qarz'){
+          var sel=document.getElementById('custSel'),v=sel?(sel.value||'').trim():'';
+          if(!v||v!==payload.customer){delete payload.customer;}
+        }
+      }catch(e){}
+      return oc.apply(this,arguments);};
+  }
+})();
+</script>
 </body>
+
 
 
 
