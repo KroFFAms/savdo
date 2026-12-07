@@ -9334,8 +9334,11 @@ function renderTranz(){
     sel.sort(function(a,b){return String(b.ts||'')<String(a.ts||'')?-1:1;});
     window._QB=sel;window._TRALL=all.filter(function(x){return _trIn(x.day);});
     var tot=0,n=0;sel.forEach(function(x){tot+=+x.total||0;if(!x.isReturn)n++;});
+    var payTot=null;
+    try{ if(_TRF.pays.length){ var ks={};_TRF.pays.forEach(function(k){ks[(k.indexOf('bol:')===0||k==='qarz')?'qarz':k]=1;});
+      payTot=0; sel.forEach(function(x){var pp=_payParts(x);for(var k in ks)payTot+=(pp[k]||0);}); } }catch(e){payTot=null;}
     var c=document.getElementById('trCnt');if(c)c.textContent=sel.length;
-    document.getElementById('trSum').innerHTML='<span>'+n+' ta sotuv'+(sel.length-n?' · '+(sel.length-n)+' vozvrat':'')+'</span><b>'+grp(Math.round(tot))+' UZS</b>';
+    document.getElementById('trSum').innerHTML='<span>'+n+' ta sotuv'+(sel.length-n?' · '+(sel.length-n)+' vozvrat':'')+'</span><b>'+grp(Math.round(tot))+' UZS</b>'+((payTot!=null&&Math.round(payTot)!==Math.round(tot))?('<div style="flex-basis:100%;font-size:11.5px;color:#667085;font-weight:600;margin-top:3px">shundan tanlangan to\u2019lov turiga: <b style="color:#1F4E79">'+grp(Math.round(payTot))+' UZS</b> \u00b7 yuqoridagi \u2014 cheklarning to\u2018liq summasi</div>'):'');
     if(!sel.length){L.innerHTML='<div class="tr-empty">Chek yo‘q</div>';return;}
     var PN={},h='',lastDay='';_TRPAYS.forEach(function(p){PN[p[0]]=p[1];});
     var PC={naqd:'#22A06B',karta:'#3B6FE0',payme1:'#14B8C6',payme2:'#0E7490',bank:'#6E56CF',qarz:'#E5484D'};
